@@ -19,21 +19,22 @@ class SmsSender(
 
     fun send(to: String, body: String) {
         val cleanedTo = to.trim()
-        if (cleanedTo.isEmpty() || body.isEmpty()) {
+        val cleanedBody = body.trim()
+        if (cleanedTo.isEmpty() || cleanedBody.isEmpty()) {
             scope.launch {
                 eventLog.append(
-                    eventLog.newEvent(cleanedTo, body, SmsStatus.MALFORMED, "blank to or body"),
+                    eventLog.newEvent(cleanedTo, cleanedBody, SmsStatus.MALFORMED, "blank to or body"),
                 )
             }
             return
         }
 
-        val event = eventLog.newEvent(cleanedTo, body, SmsStatus.PENDING)
+        val event = eventLog.newEvent(cleanedTo, cleanedBody, SmsStatus.PENDING)
         scope.launch { eventLog.append(event) }
 
         try {
             val sm = context.getSystemService(SmsManager::class.java)
-            val parts = sm.divideMessage(body)
+            val parts = sm.divideMessage(cleanedBody)
             val sentIntents = ArrayList<PendingIntent>(parts.size)
             for (i in parts.indices) {
                 val intent = Intent(ACTION_SMS_SENT).apply {
@@ -53,6 +54,10 @@ class SmsSender(
         } catch (e: IllegalArgumentException) {
             scope.launch {
                 eventLog.update(event.id, SmsStatus.MALFORMED, e.message ?: "illegal_argument")
+            }
+        } catch (e: SecurityException) {
+            scope.launch {
+                eventLog.update(event.id, SmsStatus.PERMISSION_DENIED, e.message)
             }
         }
     }

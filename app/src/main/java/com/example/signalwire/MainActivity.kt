@@ -114,11 +114,13 @@ fun SmsRelayScreen(
     Scaffold(
         topBar = { TopAppBar(title = { Text("SMS Relay") }) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showTestDialog = true },
-                icon = { Icon(Icons.Filled.Send, contentDescription = null) },
-                text = { Text("Test") },
-            )
+            if (permissionGranted) {
+                ExtendedFloatingActionButton(
+                    onClick = { showTestDialog = true },
+                    icon = { Icon(Icons.Filled.Send, contentDescription = null) },
+                    text = { Text("Test") },
+                )
+            }
         },
     ) { padding ->
         Column(
