@@ -59,4 +59,40 @@ class EventLogTest {
 
         assertEquals(events, capped)
     }
+
+    @Test
+    fun `old JSON without direction field deserializes with OUTBOUND default`() {
+        val oldJson = """{"id":"x","timestamp":1,"to":"+15551111111","body":"hi","status":"SENT"}"""
+        val decoded = json.decodeFromString<SmsEvent>(oldJson)
+        assertEquals(SmsDirection.OUTBOUND, decoded.direction)
+        assertEquals("x", decoded.id)
+        assertEquals("hi", decoded.body)
+    }
+
+    @Test
+    fun `INBOUND event round-trips through JSON`() {
+        val event = SmsEvent(
+            id = "inbound-1",
+            timestamp = 1_700_000_000_000L,
+            to = "+15559999999",
+            body = "reply text",
+            status = SmsStatus.RECEIVED,
+            error = null,
+            direction = SmsDirection.INBOUND,
+        )
+        val encoded = json.encodeToString(event)
+        val decoded = json.decodeFromString<SmsEvent>(encoded)
+        assertEquals(event, decoded)
+    }
+
+    @Test
+    fun `RECEIVED status round-trips in a list`() {
+        val list = listOf(
+            SmsEvent("1", 1L, "+15551111111", "a", SmsStatus.SENT),
+            SmsEvent("2", 2L, "+15552222222", "b", SmsStatus.RECEIVED, direction = SmsDirection.INBOUND),
+        )
+        val encoded = json.encodeToString(list)
+        val decoded = json.decodeFromString<List<SmsEvent>>(encoded)
+        assertEquals(list, decoded)
+    }
 }

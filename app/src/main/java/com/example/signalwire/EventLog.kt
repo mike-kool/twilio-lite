@@ -17,7 +17,10 @@ private val EVENTS_KEY = stringPreferencesKey("events_json")
 internal const val MAX_EVENTS = 200
 
 @Serializable
-enum class SmsStatus { PENDING, SENT, FAILED, PERMISSION_DENIED, MALFORMED }
+enum class SmsStatus { PENDING, SENT, FAILED, PERMISSION_DENIED, MALFORMED, RECEIVED }
+
+@Serializable
+enum class SmsDirection { OUTBOUND, INBOUND }
 
 @Serializable
 data class SmsEvent(
@@ -27,6 +30,7 @@ data class SmsEvent(
     val body: String,
     val status: SmsStatus,
     val error: String? = null,
+    val direction: SmsDirection = SmsDirection.OUTBOUND,
 )
 
 internal val json = Json {

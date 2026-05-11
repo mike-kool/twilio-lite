@@ -309,6 +309,7 @@ fun TestSendDialog(onSend: (String, String) -> Unit, onDismiss: () -> Unit) {
 private fun statusIcon(status: SmsStatus): Pair<ImageVector, Color> = when (status) {
     SmsStatus.SENT -> Icons.Filled.CheckCircle to MaterialTheme.colorScheme.primary
     SmsStatus.PENDING -> Icons.Filled.HourglassTop to MaterialTheme.colorScheme.outline
+    SmsStatus.RECEIVED -> Icons.Filled.CheckCircle to MaterialTheme.colorScheme.primary
     SmsStatus.FAILED,
     SmsStatus.MALFORMED,
     SmsStatus.PERMISSION_DENIED ->
