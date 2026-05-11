@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CallReceived
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
@@ -39,6 +40,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -65,6 +68,8 @@ import com.example.signalwire.ui.theme.SignalWireTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+enum class RelayTab { SENT, RECEIVED }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -93,28 +98,47 @@ fun SmsRelayScreen(
     val context = LocalContext.current
     val events by eventLog.events.collectAsState(initial = emptyList())
     val token by tokenStore.token.collectAsState(initial = null)
-    var permissionGranted by remember { mutableStateOf(checkSmsPermission(context)) }
+    var sendPermissionGranted by remember {
+        mutableStateOf(checkPermission(context, Manifest.permission.SEND_SMS))
+    }
+    var receivePermissionGranted by remember {
+        mutableStateOf(checkPermission(context, Manifest.permission.RECEIVE_SMS))
+    }
     var showTestDialog by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(RelayTab.SENT) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
+    val sendPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { granted -> permissionGranted = granted }
+    ) { granted -> sendPermissionGranted = granted }
+
+    val receivePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> receivePermissionGranted = granted }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                permissionGranted = checkSmsPermission(context)
+                sendPermissionGranted = checkPermission(context, Manifest.permission.SEND_SMS)
+                receivePermissionGranted = checkPermission(context, Manifest.permission.RECEIVE_SMS)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val filteredEvents = remember(events, selectedTab) {
+        val wanted = when (selectedTab) {
+            RelayTab.SENT -> SmsDirection.OUTBOUND
+            RelayTab.RECEIVED -> SmsDirection.INBOUND
+        }
+        events.filter { it.direction == wanted }
+    }
+
     Scaffold(
         topBar = { TopAppBar(title = { Text("SMS Relay") }) },
         floatingActionButton = {
-            if (permissionGranted) {
+            if (sendPermissionGranted && selectedTab == RelayTab.SENT) {
                 ExtendedFloatingActionButton(
                     onClick = { showTestDialog = true },
                     icon = { Icon(Icons.Filled.Send, contentDescription = null) },
@@ -131,16 +155,23 @@ fun SmsRelayScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             StatusCard(
-                permissionGranted = permissionGranted,
+                sendPermissionGranted = sendPermissionGranted,
+                receivePermissionGranted = receivePermissionGranted,
                 token = token,
-                onGrant = { permissionLauncher.launch(Manifest.permission.SEND_SMS) },
+                onGrantSend = { sendPermissionLauncher.launch(Manifest.permission.SEND_SMS) },
+                onGrantReceive = { receivePermissionLauncher.launch(Manifest.permission.RECEIVE_SMS) },
                 onCopyToken = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("FCM token", token ?: ""))
                 },
             )
-            Text("Recent activity", style = MaterialTheme.typography.titleSmall)
-            HistoryList(events = events, modifier = Modifier.weight(1f).fillMaxWidth())
+            RelayTabs(selectedTab = selectedTab, onTabSelected = { selectedTab = it })
+            HistoryList(
+                events = filteredEvents,
+                tab = selectedTab,
+                receivePermissionGranted = receivePermissionGranted,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
         }
     }
 
@@ -157,9 +188,11 @@ fun SmsRelayScreen(
 
 @Composable
 fun StatusCard(
-    permissionGranted: Boolean,
+    sendPermissionGranted: Boolean,
+    receivePermissionGranted: Boolean,
     token: String?,
-    onGrant: () -> Unit,
+    onGrantSend: () -> Unit,
+    onGrantReceive: () -> Unit,
     onCopyToken: () -> Unit,
 ) {
     Card {
@@ -167,26 +200,18 @@ fun StatusCard(
             Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (permissionGranted) {
-                    Icon(
-                        Icons.Filled.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("SMS permission granted", Modifier.weight(1f))
-                } else {
-                    Icon(
-                        Icons.Filled.Warning,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("SMS permission missing", Modifier.weight(1f))
-                    TextButton(onClick = onGrant) { Text("Grant") }
-                }
-            }
+            PermissionRow(
+                granted = sendPermissionGranted,
+                grantedLabel = "Send SMS permission granted",
+                missingLabel = "Send SMS permission missing",
+                onGrant = onGrantSend,
+            )
+            PermissionRow(
+                granted = receivePermissionGranted,
+                grantedLabel = "Receive SMS permission granted",
+                missingLabel = "Receive SMS permission missing",
+                onGrant = onGrantReceive,
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (token != null) {
                     Icon(
@@ -214,11 +239,69 @@ fun StatusCard(
 }
 
 @Composable
-fun HistoryList(events: List<SmsEvent>, modifier: Modifier = Modifier) {
+private fun PermissionRow(
+    granted: Boolean,
+    grantedLabel: String,
+    missingLabel: String,
+    onGrant: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (granted) {
+            Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(grantedLabel, Modifier.weight(1f))
+        } else {
+            Icon(
+                Icons.Filled.Warning,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(missingLabel, Modifier.weight(1f))
+            TextButton(onClick = onGrant) { Text("Grant") }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RelayTabs(selectedTab: RelayTab, onTabSelected: (RelayTab) -> Unit) {
+    TabRow(selectedTabIndex = selectedTab.ordinal) {
+        Tab(
+            selected = selectedTab == RelayTab.SENT,
+            onClick = { onTabSelected(RelayTab.SENT) },
+            text = { Text("Sent") },
+        )
+        Tab(
+            selected = selectedTab == RelayTab.RECEIVED,
+            onClick = { onTabSelected(RelayTab.RECEIVED) },
+            text = { Text("Received") },
+        )
+    }
+}
+
+@Composable
+fun HistoryList(
+    events: List<SmsEvent>,
+    tab: RelayTab,
+    receivePermissionGranted: Boolean,
+    modifier: Modifier = Modifier,
+) {
     if (events.isEmpty()) {
+        val message = when {
+            tab == RelayTab.SENT ->
+                "No messages yet. Tap \"Test\" below to verify your phone can send SMS."
+            tab == RelayTab.RECEIVED && !receivePermissionGranted ->
+                "Grant Receive SMS permission to see inbound messages."
+            else -> "No inbound messages yet."
+        }
         Box(modifier, contentAlignment = Alignment.Center) {
             Text(
-                "No messages yet. Tap \"Test\" below to verify your phone can send SMS.",
+                message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.outline,
             )
@@ -240,7 +323,7 @@ fun HistoryList(events: List<SmsEvent>, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EventRow(event: SmsEvent, expanded: Boolean, onToggle: () -> Unit) {
-    val (icon, tint) = statusIcon(event.status)
+    val (icon, tint) = statusIcon(event.direction, event.status)
     Card(onClick = onToggle) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -306,17 +389,22 @@ fun TestSendDialog(onSend: (String, String) -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun statusIcon(status: SmsStatus): Pair<ImageVector, Color> = when (status) {
-    SmsStatus.SENT -> Icons.Filled.CheckCircle to MaterialTheme.colorScheme.primary
-    SmsStatus.PENDING -> Icons.Filled.HourglassTop to MaterialTheme.colorScheme.outline
-    SmsStatus.FAILED,
-    SmsStatus.MALFORMED,
-    SmsStatus.PERMISSION_DENIED ->
+private fun statusIcon(
+    direction: SmsDirection,
+    status: SmsStatus,
+): Pair<ImageVector, Color> = when {
+    direction == SmsDirection.INBOUND ->
+        Icons.Filled.CallReceived to MaterialTheme.colorScheme.primary
+    status == SmsStatus.SENT ->
+        Icons.Filled.CheckCircle to MaterialTheme.colorScheme.primary
+    status == SmsStatus.PENDING ->
+        Icons.Filled.HourglassTop to MaterialTheme.colorScheme.outline
+    else ->
         Icons.Filled.Error to MaterialTheme.colorScheme.error
 }
 
-private fun checkSmsPermission(context: Context): Boolean =
-    ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) ==
+private fun checkPermission(context: Context, permission: String): Boolean =
+    ContextCompat.checkSelfPermission(context, permission) ==
         PackageManager.PERMISSION_GRANTED
 
 private fun shortToken(token: String): String =
