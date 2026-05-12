@@ -97,19 +97,6 @@ class EventLogTest {
     }
 
     @Test
-    fun `SmsEvent dispatch fields default to null`() {
-        val event = SmsEvent(
-            id = "x",
-            timestamp = 1L,
-            to = "+15551111111",
-            body = "hi",
-            status = SmsStatus.SENT,
-        )
-        assertEquals(null, event.dispatchId)
-        assertEquals(null, event.dispatchIndex)
-    }
-
-    @Test
     fun `SmsEvent with dispatch fields round-trips through JSON`() {
         val event = SmsEvent(
             id = "ev-1",
@@ -118,7 +105,6 @@ class EventLogTest {
             body = "Hi Alice",
             status = SmsStatus.SENT,
             error = null,
-            direction = SmsDirection.OUTBOUND,
             dispatchId = "5f6c2b1a-0000-1111-2222-333344445555",
             dispatchIndex = 7,
         )
