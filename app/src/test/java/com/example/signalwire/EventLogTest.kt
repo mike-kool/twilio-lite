@@ -95,4 +95,29 @@ class EventLogTest {
         val decoded = json.decodeFromString<List<SmsEvent>>(encoded)
         assertEquals(list, decoded)
     }
+
+    @Test
+    fun `SmsEvent with dispatch fields round-trips through JSON`() {
+        val event = SmsEvent(
+            id = "ev-1",
+            timestamp = 1_700_000_000_000L,
+            to = "+15551234567",
+            body = "Hi Alice",
+            status = SmsStatus.SENT,
+            error = null,
+            dispatchId = "5f6c2b1a-0000-1111-2222-333344445555",
+            dispatchIndex = 7,
+        )
+        val encoded = json.encodeToString(event)
+        val decoded = json.decodeFromString<SmsEvent>(encoded)
+        assertEquals(event, decoded)
+    }
+
+    @Test
+    fun `old JSON without dispatch fields deserializes with null defaults`() {
+        val oldJson = """{"id":"x","timestamp":1,"to":"+15551111111","body":"hi","status":"SENT","direction":"OUTBOUND"}"""
+        val decoded = json.decodeFromString<SmsEvent>(oldJson)
+        assertEquals(null, decoded.dispatchId)
+        assertEquals(null, decoded.dispatchIndex)
+    }
 }

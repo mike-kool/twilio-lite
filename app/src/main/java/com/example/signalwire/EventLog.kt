@@ -31,6 +31,8 @@ data class SmsEvent(
     val status: SmsStatus,
     val error: String? = null,
     val direction: SmsDirection = SmsDirection.OUTBOUND,
+    val dispatchId: String? = null,
+    val dispatchIndex: Int? = null,
 )
 
 internal val json = Json {
@@ -74,6 +76,8 @@ class EventLogStore(private val context: Context) {
         body: String,
         status: SmsStatus,
         error: String? = null,
+        dispatchId: String? = null,
+        dispatchIndex: Int? = null,
     ) = SmsEvent(
         id = UUID.randomUUID().toString(),
         timestamp = System.currentTimeMillis(),
@@ -81,5 +85,7 @@ class EventLogStore(private val context: Context) {
         body = body,
         status = status,
         error = error,
+        dispatchId = dispatchId,
+        dispatchIndex = dispatchIndex,
     )
 }
