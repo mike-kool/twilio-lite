@@ -17,19 +17,37 @@ class SmsSender(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    fun send(to: String, body: String) {
+    fun send(
+        to: String,
+        body: String,
+        dispatchId: String? = null,
+        dispatchIndex: Int? = null,
+    ) {
         val cleanedTo = to.trim()
         val cleanedBody = body.trim()
         if (cleanedTo.isEmpty() || cleanedBody.isEmpty()) {
             scope.launch {
                 eventLog.append(
-                    eventLog.newEvent(cleanedTo, cleanedBody, SmsStatus.MALFORMED, "blank to or body"),
+                    eventLog.newEvent(
+                        to = cleanedTo,
+                        body = cleanedBody,
+                        status = SmsStatus.MALFORMED,
+                        error = "blank to or body",
+                        dispatchId = dispatchId,
+                        dispatchIndex = dispatchIndex,
+                    ),
                 )
             }
             return
         }
 
-        val event = eventLog.newEvent(cleanedTo, cleanedBody, SmsStatus.PENDING)
+        val event = eventLog.newEvent(
+            to = cleanedTo,
+            body = cleanedBody,
+            status = SmsStatus.PENDING,
+            dispatchId = dispatchId,
+            dispatchIndex = dispatchIndex,
+        )
         scope.launch { eventLog.append(event) }
 
         try {
