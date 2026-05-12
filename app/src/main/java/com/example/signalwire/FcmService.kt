@@ -3,6 +3,10 @@ package com.example.signalwire
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.runBlocking
@@ -16,6 +20,13 @@ class FcmService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val app = applicationContext as SmsApp
+
+        val dispatchJson = message.data["dispatch"]
+        if (!dispatchJson.isNullOrEmpty()) {
+            handleDispatch(dispatchJson)
+            return
+        }
+
         val to = message.data["to"]?.trim().orEmpty()
         val body = message.data["body"].orEmpty()
 
@@ -43,5 +54,27 @@ class FcmService : FirebaseMessagingService() {
         }
 
         app.smsSender.send(to, body)
+    }
+
+    private fun handleDispatch(dispatchJson: String) {
+        val dispatchId = try {
+            json.decodeFromString<DispatchPayload>(dispatchJson).dispatchId
+        } catch (e: Exception) {
+            return
+        }
+
+        val request = OneTimeWorkRequestBuilder<DispatchWorker>()
+            .setInputData(
+                Data.Builder()
+                    .putString(DispatchWorker.KEY_DISPATCH_JSON, dispatchJson)
+                    .build(),
+            )
+            .build()
+
+        WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+            dispatchId,
+            ExistingWorkPolicy.APPEND,
+            request,
+        )
     }
 }
