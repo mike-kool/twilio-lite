@@ -45,6 +45,6 @@ class DispatchWorker(
 
     companion object {
         const val KEY_DISPATCH_JSON = "dispatch_json"
-        private const val PACING_MS = 1000L
+        private const val PACING_MS = 2000L
     }
 }
