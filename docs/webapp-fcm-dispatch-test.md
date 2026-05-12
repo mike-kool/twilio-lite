@@ -204,8 +204,10 @@ The dispatch JSON would be ~3.5 KB on a single line. Easier to read from a file:
 
 ```bash
 node -e '
-  const recipients = Array.from({length: 60}, () => "+15551234567"); // your own number 60 times
-  process.stdout.write(JSON.stringify({mode:"blast", body:"Dispatch level 4", recipients}));
+  const N = 60;
+  const to = "+15551234567"; // your own number
+  const messages = Array.from({length: N}, (_, i) => ({to, body: `L4 #${i + 1}/${N}`}));
+  process.stdout.write(JSON.stringify({mode:"per-recipient", messages}));
 ' > /tmp/dispatch-level-4.json
 
 GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json \
@@ -213,6 +215,8 @@ PHONE_FCM_TOKEN='<token>' \
 DISPATCH_INPUT_JSON="$(cat /tmp/dispatch-level-4.json)" \
 node dispatch-test-fcm.js
 ```
+
+Per-recipient mode with numbered bodies makes it trivial to identify gaps if the carrier throttles — missing message numbers tell you exactly which ones were dropped.
 
 **Expected:** 2 chunks accepted, 60 SMSes over ~60 seconds, 60 rows in the **Sent** tab, all sharing one `dispatchId`. WorkManager `APPEND` policy guarantees the second chunk processes after the first finishes — total wall-clock time is ~60s regardless of FCM delivery order between chunks.
 
