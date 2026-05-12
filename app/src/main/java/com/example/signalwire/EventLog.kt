@@ -59,6 +59,10 @@ class EventLogStore(private val context: Context) {
         }
     }
 
+    suspend fun clear() {
+        context.eventLogDataStore.edit { prefs -> prefs.remove(EVENTS_KEY) }
+    }
+
     suspend fun update(id: String, status: SmsStatus, error: String? = null) {
         context.eventLogDataStore.edit { prefs ->
             val current = prefs[EVENTS_KEY]
