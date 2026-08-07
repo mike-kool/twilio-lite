@@ -120,6 +120,10 @@ class SmsResultReceiver(private val eventLog: EventLogStore) : BroadcastReceiver
         SmsManager.RESULT_ERROR_RADIO_OFF -> "radio_off"
         SmsManager.RESULT_ERROR_NULL_PDU -> "null_pdu"
         SmsManager.RESULT_ERROR_GENERIC_FAILURE -> "generic_failure"
+        // The framework's per-app ceiling (SmsUsageMonitor): N messages per
+        // rolling window for an app that isn't the default SMS handler. Pacing
+        // does not avoid it — it counts messages, not rate.
+        SmsManager.RESULT_ERROR_LIMIT_EXCEEDED -> "limit_exceeded"
         else -> "code_$code"
     }
 }
