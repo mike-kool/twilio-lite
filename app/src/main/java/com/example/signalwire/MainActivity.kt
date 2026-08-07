@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -56,12 +59,15 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -87,6 +93,7 @@ class MainActivity : ComponentActivity() {
                     eventLog = app.eventLog,
                     tokenStore = app.tokenStore,
                     smsSender = app.smsSender,
+                    configStore = app.relayConfig,
                 )
             }
         }
@@ -99,9 +106,11 @@ fun SmsRelayScreen(
     eventLog: EventLogStore,
     tokenStore: TokenStore,
     smsSender: SmsSender,
+    configStore: RelayConfigStore,
 ) {
     val context = LocalContext.current
     val events by eventLog.events.collectAsState(initial = emptyList())
+    val totals by eventLog.totals.collectAsState(initial = RelayTotals())
     val token by tokenStore.token.collectAsState(initial = null)
     var sendPermissionGranted by remember {
         mutableStateOf(checkPermission(context, Manifest.permission.SEND_SMS))
@@ -113,6 +122,12 @@ fun SmsRelayScreen(
     var selectedTab by remember { mutableStateOf(RelayTab.SENT) }
     var menuExpanded by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    // Saveable: the soft keyboard can trigger a config change, and plain
+    // remember would close the panel and discard what was being typed.
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val relayConfig by configStore.config.collectAsState(
+        initial = RelayConfig(BuildConfig.RELAY_INBOUND_URL, BuildConfig.RELAY_SECRET),
+    )
     val coroutineScope = rememberCoroutineScope()
 
     val sendPermissionLauncher = rememberLauncherForActivityResult(
@@ -156,6 +171,13 @@ fun SmsRelayScreen(
                         onDismissRequest = { menuExpanded = false },
                     ) {
                         DropdownMenuItem(
+                            text = { Text(if (showSettings) "Back to messages" else "Relay settings") },
+                            onClick = {
+                                menuExpanded = false
+                                showSettings = !showSettings
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Clear history") },
                             enabled = events.isNotEmpty(),
                             onClick = {
@@ -188,6 +210,7 @@ fun SmsRelayScreen(
                 sendPermissionGranted = sendPermissionGranted,
                 receivePermissionGranted = receivePermissionGranted,
                 token = token,
+                totals = totals,
                 onGrantSend = { sendPermissionLauncher.launch(Manifest.permission.SEND_SMS) },
                 onGrantReceive = { receivePermissionLauncher.launch(Manifest.permission.RECEIVE_SMS) },
                 onCopyToken = {
@@ -195,13 +218,25 @@ fun SmsRelayScreen(
                     cm.setPrimaryClip(ClipData.newPlainText("FCM token", token ?: ""))
                 },
             )
-            RelayTabs(selectedTab = selectedTab, onTabSelected = { selectedTab = it })
-            HistoryList(
-                events = filteredEvents,
-                tab = selectedTab,
-                receivePermissionGranted = receivePermissionGranted,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
+            if (showSettings) {
+                RelaySettingsPanel(
+                    config = relayConfig,
+                    onSave = { url, secret ->
+                        coroutineScope.launch { configStore.set(url, secret) }
+                        showSettings = false
+                    },
+                    onCancel = { showSettings = false },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            } else {
+                RelayTabs(selectedTab = selectedTab, onTabSelected = { selectedTab = it })
+                HistoryList(
+                    events = filteredEvents,
+                    tab = selectedTab,
+                    receivePermissionGranted = receivePermissionGranted,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            }
         }
     }
 
@@ -238,6 +273,7 @@ fun StatusCard(
     sendPermissionGranted: Boolean,
     receivePermissionGranted: Boolean,
     token: String?,
+    totals: RelayTotals,
     onGrantSend: () -> Unit,
     onGrantReceive: () -> Unit,
     onCopyToken: () -> Unit,
@@ -281,6 +317,24 @@ fun StatusCard(
                     Text("FCM token loading…")
                 }
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.Send,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "${totals.sent} sent · ${totals.failed} failed all time",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Text(
+                "Messages are kept for 7 days; totals above are not reset.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+            )
         }
     }
 }
@@ -376,13 +430,14 @@ fun EventRow(event: SmsEvent, expanded: Boolean, onToggle: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, contentDescription = null, tint = tint)
                 Spacer(Modifier.width(8.dp))
-                Text(formatTime(event.timestamp), style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    event.to,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(event.to, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        formatTime(event.timestamp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
             }
             Spacer(Modifier.height(4.dp))
             Text(
@@ -399,6 +454,71 @@ fun EventRow(event: SmsEvent, expanded: Boolean, onToggle: () -> Unit) {
                     color = MaterialTheme.colorScheme.error,
                 )
             }
+        }
+    }
+}
+
+/**
+ * Inline settings view rather than an overlay: the endpoint and secret are
+ * long strings that want room, and editing them shouldn't cover the log.
+ */
+@Composable
+fun RelaySettingsPanel(
+    config: RelayConfig,
+    onSave: (String, String) -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var url by rememberSaveable(config) { mutableStateOf(config.inboundUrl) }
+    var secret by rememberSaveable(config) { mutableStateOf(config.secret) }
+    var secretVisible by rememberSaveable { mutableStateOf(false) }
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Relay settings", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Where received messages are forwarded. Saved on this device and " +
+                "kept across restarts — no reinstall needed to change them.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.outline,
+        )
+        OutlinedTextField(
+            value = url,
+            onValueChange = { url = it },
+            label = { Text("Inbound webhook URL") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = secret,
+            onValueChange = { secret = it },
+            label = { Text("Shared secret (X-Relay-Secret)") },
+            singleLine = true,
+            visualTransformation = if (secretVisible) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            },
+            trailingIcon = {
+                IconButton(onClick = { secretVisible = !secretVisible }) {
+                    Icon(
+                        if (secretVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = if (secretVisible) "Hide secret" else "Show secret",
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "Currently in use: ${maskSecret(config.secret)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.outline,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(
+                onClick = { onSave(url, secret) },
+                enabled = url.isNotBlank() && secret.isNotBlank(),
+            ) { Text("Save") }
         }
     }
 }
@@ -457,5 +577,13 @@ private fun checkPermission(context: Context, permission: String): Boolean =
 private fun shortToken(token: String): String =
     if (token.length <= 12) token else "${token.take(4)}…${token.takeLast(4)}"
 
-private fun formatTime(epochMs: Long): String =
-    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochMs))
+/**
+ * Full date and time, e.g. "Fri, Aug 7, 4:32 PM". Built from a skeleton so the
+ * device's locale decides field order and 12- vs 24-hour clock, rather than
+ * hard-coding a US shape.
+ */
+private fun formatTime(epochMs: Long): String {
+    val locale = Locale.getDefault()
+    val pattern = DateFormat.getBestDateTimePattern(locale, "EEEMMMdjmm")
+    return SimpleDateFormat(pattern, locale).format(Date(epochMs))
+}
