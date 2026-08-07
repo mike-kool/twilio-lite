@@ -1,9 +1,22 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.google.services)
 }
+
+// Relay backend config. Values live in local.properties (gitignored) so the
+// shared secret never lands in version control. An empty secret builds fine;
+// InboundForwardWorker refuses to post without one.
+val relayProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val relaySecret: String = (relayProps.getProperty("relay.secret") ?: "").trim()
+val relayInboundUrl: String = (relayProps.getProperty("relay.inboundUrl")
+    ?: "https://api.orangeslicesport.com/api/webhooks/sms/inbound").trim()
 
 android {
     namespace = "com.example.signalwire"
@@ -21,6 +34,9 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "RELAY_SECRET", "\"$relaySecret\"")
+        buildConfigField("String", "RELAY_INBOUND_URL", "\"$relayInboundUrl\"")
     }
 
     buildTypes {
@@ -38,6 +54,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

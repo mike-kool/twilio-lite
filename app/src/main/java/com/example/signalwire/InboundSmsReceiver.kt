@@ -24,15 +24,25 @@ class InboundSmsReceiver : BroadcastReceiver() {
         val grouped: Map<String, List<SmsMessage>> =
             messages.groupBy { it.originatingAddress.orEmpty() }
 
+        // Reassembled up front so the forward is enqueued inside onReceive's
+        // budget: enqueueing is a local DB write, the POST happens in the worker.
+        val reassembled = grouped.mapNotNull { (address, parts) ->
+            if (address.isEmpty()) return@mapNotNull null
+            val body = parts.joinToString("") { it.messageBody.orEmpty() }
+            if (body.isEmpty()) return@mapNotNull null
+            val timestamp = parts.minOfOrNull { it.timestampMillis }
+                ?: System.currentTimeMillis()
+            Triple(address, body, timestamp)
+        }
+
+        for ((address, body, timestamp) in reassembled) {
+            enqueueInboundForward(context, from = address, body = body, timestampMillis = timestamp)
+        }
+
         val pendingResult = goAsync()
         scope.launch {
             try {
-                for ((address, parts) in grouped) {
-                    if (address.isEmpty()) continue
-                    val body = parts.joinToString("") { it.messageBody.orEmpty() }
-                    if (body.isEmpty()) continue
-                    val timestamp = parts.minOfOrNull { it.timestampMillis }
-                        ?: System.currentTimeMillis()
+                for ((address, body, timestamp) in reassembled) {
                     app.eventLog.append(
                         SmsEvent(
                             id = UUID.randomUUID().toString(),

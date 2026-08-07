@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only. Permits cleartext to loopback so the relay can post to a
+     backend running on the dev machine: 127.0.0.1 via `adb reverse` on a tethered
+     phone, 10.0.2.2 from the emulator. Release builds are unaffected and remain
+     HTTPS-only. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>
