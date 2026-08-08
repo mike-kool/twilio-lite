@@ -93,7 +93,6 @@ class MainActivity : ComponentActivity() {
                     eventLog = app.eventLog,
                     tokenStore = app.tokenStore,
                     smsSender = app.smsSender,
-                    configStore = app.relayConfig,
                 )
             }
         }
@@ -106,7 +105,6 @@ fun SmsRelayScreen(
     eventLog: EventLogStore,
     tokenStore: TokenStore,
     smsSender: SmsSender,
-    configStore: RelayConfigStore,
 ) {
     val context = LocalContext.current
     val events by eventLog.events.collectAsState(initial = emptyList())
@@ -122,12 +120,6 @@ fun SmsRelayScreen(
     var selectedTab by remember { mutableStateOf(RelayTab.SENT) }
     var menuExpanded by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
-    // Saveable: the soft keyboard can trigger a config change, and plain
-    // remember would close the panel and discard what was being typed.
-    var showSettings by rememberSaveable { mutableStateOf(false) }
-    val relayConfig by configStore.config.collectAsState(
-        initial = RelayConfig(BuildConfig.RELAY_INBOUND_URL, BuildConfig.RELAY_SECRET),
-    )
     val coroutineScope = rememberCoroutineScope()
 
     val sendPermissionLauncher = rememberLauncherForActivityResult(
@@ -171,13 +163,6 @@ fun SmsRelayScreen(
                         onDismissRequest = { menuExpanded = false },
                     ) {
                         DropdownMenuItem(
-                            text = { Text(if (showSettings) "Back to messages" else "Relay settings") },
-                            onClick = {
-                                menuExpanded = false
-                                showSettings = !showSettings
-                            },
-                        )
-                        DropdownMenuItem(
                             text = { Text("Clear history") },
                             enabled = events.isNotEmpty(),
                             onClick = {
@@ -218,17 +203,7 @@ fun SmsRelayScreen(
                     cm.setPrimaryClip(ClipData.newPlainText("FCM token", token ?: ""))
                 },
             )
-            if (showSettings) {
-                RelaySettingsPanel(
-                    config = relayConfig,
-                    onSave = { url, secret ->
-                        coroutineScope.launch { configStore.set(url, secret) }
-                        showSettings = false
-                    },
-                    onCancel = { showSettings = false },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
-            } else {
+            run {
                 RelayTabs(selectedTab = selectedTab, onTabSelected = { selectedTab = it })
                 HistoryList(
                     events = filteredEvents,
@@ -454,71 +429,6 @@ fun EventRow(event: SmsEvent, expanded: Boolean, onToggle: () -> Unit) {
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-        }
-    }
-}
-
-/**
- * Inline settings view rather than an overlay: the endpoint and secret are
- * long strings that want room, and editing them shouldn't cover the log.
- */
-@Composable
-fun RelaySettingsPanel(
-    config: RelayConfig,
-    onSave: (String, String) -> Unit,
-    onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var url by rememberSaveable(config) { mutableStateOf(config.inboundUrl) }
-    var secret by rememberSaveable(config) { mutableStateOf(config.secret) }
-    var secretVisible by rememberSaveable { mutableStateOf(false) }
-
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Relay settings", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Where received messages are forwarded. Saved on this device and " +
-                "kept across restarts — no reinstall needed to change them.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.outline,
-        )
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = { Text("Inbound webhook URL") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = secret,
-            onValueChange = { secret = it },
-            label = { Text("Shared secret (X-Relay-Secret)") },
-            singleLine = true,
-            visualTransformation = if (secretVisible) {
-                VisualTransformation.None
-            } else {
-                PasswordVisualTransformation()
-            },
-            trailingIcon = {
-                IconButton(onClick = { secretVisible = !secretVisible }) {
-                    Icon(
-                        if (secretVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                        contentDescription = if (secretVisible) "Hide secret" else "Show secret",
-                    )
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            "Currently in use: ${maskSecret(config.secret)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.outline,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onCancel) { Text("Cancel") }
-            TextButton(
-                onClick = { onSave(url, secret) },
-                enabled = url.isNotBlank() && secret.isNotBlank(),
-            ) { Text("Save") }
         }
     }
 }

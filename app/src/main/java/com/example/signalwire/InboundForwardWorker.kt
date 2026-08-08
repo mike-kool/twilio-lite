@@ -5,7 +5,6 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import java.io.IOException
@@ -38,11 +37,13 @@ class InboundForwardWorker(
             return Result.failure()
         }
 
-        // Read per-attempt, so a secret or endpoint corrected on the device is
-        // picked up by messages already queued and retrying.
-        val config = (applicationContext as SmsApp).relayConfig.config.first()
-        if (!config.isComplete) {
-            Log.e(TAG, "relay endpoint or secret not configured; set them in the app's Settings")
+        // Compiled in at build time from local.properties. There is deliberately
+        // no on-device override: an editable endpoint is one more place the
+        // relay can be pointed somewhere useless, and it already happened once —
+        // a debug build carrying the loopback URL sent every forward to the
+        // phone itself for a day.
+        if (!isConfigComplete()) {
+            Log.e(TAG, "relay endpoint or secret not compiled in; set them in local.properties and rebuild")
             return Result.failure()
         }
 
@@ -55,7 +56,7 @@ class InboundForwardWorker(
 
         return withContext(Dispatchers.IO) {
             try {
-                val code = post(config, json.encodeToString(payload))
+                val code = post(json.encodeToString(payload))
                 if (code in 200..299) {
                     Log.i(TAG, "forwarded $messageId ($code)")
                     Result.success()
@@ -70,15 +71,18 @@ class InboundForwardWorker(
         }
     }
 
-    private fun post(config: RelayConfig, jsonBody: String): Int {
-        val connection = URL(config.inboundUrl).openConnection() as HttpURLConnection
+    private fun isConfigComplete(): Boolean =
+        BuildConfig.RELAY_INBOUND_URL.isNotBlank() && BuildConfig.RELAY_SECRET.isNotBlank()
+
+    private fun post(jsonBody: String): Int {
+        val connection = URL(BuildConfig.RELAY_INBOUND_URL).openConnection() as HttpURLConnection
         return try {
             connection.requestMethod = "POST"
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
-            connection.setRequestProperty("X-Relay-Secret", config.secret)
+            connection.setRequestProperty("X-Relay-Secret", BuildConfig.RELAY_SECRET)
             connection.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
             connection.responseCode
         } finally {

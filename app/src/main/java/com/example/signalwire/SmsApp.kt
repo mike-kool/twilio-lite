@@ -12,15 +12,12 @@ class SmsApp : Application() {
         private set
     lateinit var smsSender: SmsSender
         private set
-    lateinit var relayConfig: RelayConfigStore
-        private set
 
     override fun onCreate() {
         super.onCreate()
         eventLog = EventLogStore(this)
         tokenStore = TokenStore(this)
         smsSender = SmsSender(this, eventLog)
-        relayConfig = RelayConfigStore(this)
 
         ContextCompat.registerReceiver(
             this,
